@@ -1,0 +1,462 @@
+--- a/composeApp/src/commonMain/kotlin/org/spotube/spotube/core/ui/theming/engine/AppSlotsPlayers.kt
++++ b/composeApp/src/commonMain/kotlin/org/spotube/spotube/core/ui/theming/engine/AppSlotsPlayers.kt
+@@ -73,6 +73,24 @@
+     val playIconSize: Dp,
+     val activeTint: Color,
+     val inactiveTint: Color,
++    /** Draws the transport controls as a click wheel (MENU on top, previous / next on the sides, play / pause below and in the centre). */
++    val clickWheel: Boolean,
++    val wheelSize: Dp,
++    val wheelColor: Color,
++    val wheelRingColor: Color,
++    /** Colour of the MENU label and the wheel's icons. */
++    val wheelLabelColor: Color,
++    /** The round centre button. */
++    val wheelButtonColor: Color,
++    /** With [clickWheel], the player is drawn as a whole device: a title bar over an LCD in a bezel, above the wheel. */
++    val barTopColor: Color,
++    val barBottomColor: Color,
++    /** The dark frame round the LCD. */
++    val bezelColor: Color,
++    val screenColor: Color,
++    /** The body of the device behind everything, painted top to bottom. */
++    val bodyTopColor: Color,
++    val bodyBottomColor: Color,
+ )
+ 
+ @Immutable
+@@ -231,6 +249,18 @@
+                 playIconSize = 30.dp,
+                 activeTint = b.colors.accent,
+                 inactiveTint = b.colors.muted,
++                clickWheel = false,
++                wheelSize = 260.dp,
++                wheelColor = b.colors.raised,
++                wheelRingColor = b.colors.border,
++                wheelLabelColor = b.colors.muted,
++                wheelButtonColor = b.colors.surface,
++                barTopColor = b.colors.raised,
++                barBottomColor = b.colors.surface,
++                bezelColor = b.colors.border,
++                screenColor = b.colors.surface,
++                bodyTopColor = b.colors.raised,
++                bodyBottomColor = b.colors.surface,
+             )
+         },
+         apply = { p, r ->
+@@ -242,6 +272,18 @@
+                 playIconSize = r.dp("playIconSize", p.playIconSize),
+                 activeTint = r.color("activeTint", p.activeTint) ?: p.activeTint,
+                 inactiveTint = r.color("inactiveTint", p.inactiveTint) ?: p.inactiveTint,
++                clickWheel = r.bool("clickWheel", p.clickWheel),
++                wheelSize = r.dp("wheelSize", p.wheelSize),
++                wheelColor = r.color("wheelColor", p.wheelColor) ?: p.wheelColor,
++                wheelRingColor = r.color("wheelRingColor", p.wheelRingColor) ?: p.wheelRingColor,
++                wheelLabelColor = r.color("wheelLabelColor", p.wheelLabelColor) ?: p.wheelLabelColor,
++                wheelButtonColor = r.color("wheelButtonColor", p.wheelButtonColor) ?: p.wheelButtonColor,
++                barTopColor = r.color("barTopColor", p.barTopColor) ?: p.barTopColor,
++                barBottomColor = r.color("barBottomColor", p.barBottomColor) ?: p.barBottomColor,
++                bezelColor = r.color("bezelColor", p.bezelColor) ?: p.bezelColor,
++                screenColor = r.color("screenColor", p.screenColor) ?: p.screenColor,
++                bodyTopColor = r.color("bodyTopColor", p.bodyTopColor) ?: p.bodyTopColor,
++                bodyBottomColor = r.color("bodyBottomColor", p.bodyBottomColor) ?: p.bodyBottomColor,
+             )
+         },
+     )
+--- a/composeApp/src/commonMain/kotlin/org/spotube/spotube/core/ui/theming/engine/ThemeDocument.kt
++++ b/composeApp/src/commonMain/kotlin/org/spotube/spotube/core/ui/theming/engine/ThemeDocument.kt
+@@ -42,7 +42,7 @@
+  * Keep in sync with `themes/schema/theme.schema.json` (`ThemeSchemaTest` checks it) and bump it with every
+  * change to the theme format.
+  */
+-const val THEME_SCHEMA_VERSION = "1.4.0"
++const val THEME_SCHEMA_VERSION = "1.5.0"
+ 
+ /** A parsed `MAJOR.MINOR.PATCH`. */
+ data class SchemaVersion(val major: Int, val minor: Int, val patch: Int) {
+--- a/composeApp/src/commonMain/kotlin/org/spotube/spotube/modules/shell/AppExpandedPlayer.kt
++++ b/composeApp/src/commonMain/kotlin/org/spotube/spotube/modules/shell/AppExpandedPlayer.kt
+@@ -24,6 +24,7 @@
+ import androidx.compose.animation.ExperimentalSharedTransitionApi
+ import androidx.compose.animation.SharedTransitionScope
+ import androidx.compose.foundation.background
++import androidx.compose.foundation.border
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+@@ -52,6 +53,10 @@
+ import org.spotube.spotube.core.ui.theming.AppTheme
+ import org.spotube.spotube.core.ui.theming.engine.AppComponents
+ import org.spotube.spotube.core.ui.theming.engine.AppState
++import org.spotube.spotube.core.ui.theming.engine.ExpandedPlayerArtworkProps
++import org.spotube.spotube.core.ui.theming.engine.ExpandedPlayerInfoProps
++import org.spotube.spotube.core.ui.theming.engine.ExpandedPlayerRootProps
++import org.spotube.spotube.core.ui.theming.engine.ExpandedPlayerTransportProps
+ import org.spotube.spotube.core.ui.theming.engine.PlayersSlots
+ import org.spotube.millennium.composables.MillenniumSnackbarHost
+ import org.spotube.millennium.composables.MillenniumSnackbarHostState
+@@ -79,6 +84,7 @@
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Brush
+ import androidx.compose.ui.graphics.vector.ImageVector
+ import androidx.compose.ui.layout.ContentScale
+ import androidx.compose.ui.text.font.FontWeight
+@@ -457,7 +463,59 @@
+         val art = AppComponents.slot(PlayersSlots.ExpandedPlayerArtwork)[AppState.Default]
+         val info = AppComponents.slot(PlayersSlots.ExpandedPlayerInfo)[AppState.Default]
+         val transport = AppComponents.slot(PlayersSlots.ExpandedPlayerTransport)[AppState.Default]
+-        Column(
++        if (transport.clickWheel) ExpandedPlayerIPod(
++            root = root,
++            art = art,
++            info = info,
++            transport = transport,
++            state = playerUiState,
++            coverModel = coverModel,
++            artworkModifier = albumArtModifier,
++            seekProgress = seekProgress,
++            onSeekChange = {
++                seekProgress = it
++                isSeeking = true
++            },
++            onSeekFinished = {
++                isSeeking = false
++                onSeekFinished()
++            },
++            controlsEnabled = !isJamGuest,
++            onShuffle = ::onShuffleToggle,
++            onLoop = ::onLoopToggle,
++            onPrevious = ::onSkipPrevious,
++            onNext = ::onSkipNext,
++            onPlayPause = ::onPlayPause,
++            onMenu = onQueue,
++            onArtistClick = { artistId ->
++                navigationCommands.navigateTo(Routes.Artist(artistId))
++                onCollapse()
++            },
++            headerStart = {
++                MillenniumIconButton(
++                    onClick = onCollapse,
++                    style = MillenniumIconButtonStyle.Quiet
++                ) {
++                    AppIcon(
++                        Iconsax.IconsaxArrowDown4,
++                        contentDescription = stringResource(Res.string.player_collapse_content_description)
++                    )
++                }
++            },
++            headerEnd = {
++                AudioOutputButton(side = AnchorSide.Bottom, alignment = AnchorAlignment.End)
++                PlayerHeartButton(
++                    audioPlayerQueue = audioPlayerQueue,
++                    savedTracksViewModel = savedTracksViewModel
++                )
++                MillenniumIconButton(
++                    onClick = playerOptionsViewModel::showMoreOptionsSheet,
++                    style = MillenniumIconButtonStyle.Quiet
++                ) {
++                    AppIcon(Iconsax.Iconsax3DotsMore, contentDescription = stringResource(Res.string.player_options_content_description))
++                }
++            }
++        ) else Column(
+             modifier = Modifier
+                 .fillMaxSize()
+                 .windowInsetsPadding(WindowInsets.safeDrawing)
+@@ -670,6 +728,295 @@
+ 
+ @OptIn(ExperimentalSharedTransitionApi::class)
+ @Composable
++private fun ExpandedPlayerIPod(
++    root: ExpandedPlayerRootProps,
++    art: ExpandedPlayerArtworkProps,
++    info: ExpandedPlayerInfoProps,
++    transport: ExpandedPlayerTransportProps,
++    state: PlayerUiState,
++    coverModel: Any?,
++    artworkModifier: Modifier,
++    seekProgress: Float,
++    onSeekChange: (Float) -> Unit,
++    onSeekFinished: () -> Unit,
++    controlsEnabled: Boolean,
++    onShuffle: () -> Unit,
++    onLoop: () -> Unit,
++    onPrevious: () -> Unit,
++    onNext: () -> Unit,
++    onPlayPause: () -> Unit,
++    onMenu: () -> Unit,
++    onArtistClick: (String) -> Unit,
++    headerStart: @Composable () -> Unit,
++    headerEnd: @Composable () -> Unit,
++) {
++    // The whole screen is the device: body colour behind, an LCD in a dark bezel on top, the click wheel below.
++    Box(
++        modifier = Modifier
++            .fillMaxSize()
++            .background(Brush.verticalGradient(listOf(transport.bodyTopColor, transport.bodyBottomColor)))
++    ) {
++        Column(
++            modifier = Modifier
++                .fillMaxSize()
++                .windowInsetsPadding(WindowInsets.safeDrawing)
++                .verticalScroll(rememberScrollState())
++                .padding(root.contentPadding),
++            horizontalAlignment = Alignment.CenterHorizontally
++        ) {
++            Spacer(modifier = Modifier.height(root.topSpacing))
++            Column(
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .clip(RoundedCornerShape(14.dp))
++                    .background(transport.bezelColor)
++                    .padding(5.dp)
++            ) {
++                Column(
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .clip(RoundedCornerShape(8.dp))
++                        .background(transport.screenColor)
++                ) {
++                    // Title bar: Now Playing in the middle, the buttons at the ends.
++                    Row(
++                        modifier = Modifier
++                            .fillMaxWidth()
++                            .background(Brush.verticalGradient(listOf(transport.barTopColor, transport.barBottomColor))),
++                        verticalAlignment = Alignment.CenterVertically
++                    ) {
++                        headerStart()
++                        Text(
++                            text = stringResource(Res.string.player_now_playing),
++                            style = root.headerStyle,
++                            modifier = Modifier.weight(1f),
++                            textAlign = TextAlign.Center,
++                            maxLines = 1
++                        )
++                        headerEnd()
++                    }
++                    val position = state.queue.indexOfFirst { it == state.currentQueueEntry } + 1
++                    if (position > 0) {
++                        Text(
++                            text = "$position of ${state.queue.size}",
++                            style = transport.timeStyle,
++                            modifier = Modifier.padding(start = 14.dp, top = 10.dp)
++                        )
++                    }
++                    // Artwork on the left, the track written out on the right.
++                    Row(
++                        modifier = Modifier
++                            .fillMaxWidth()
++                            .padding(horizontal = 14.dp, vertical = 10.dp),
++                        verticalAlignment = Alignment.CenterVertically
++                    ) {
++                        Box(
++                            modifier = Modifier
++                                .weight(art.widthFraction)
++                                .aspectRatio(1f)
++                                .then(artworkModifier)
++                                .clip(art.shape)
++                                .background(art.background)
++                        ) {
++                            AsyncImage(
++                                model = coverModel,
++                                contentDescription = state.title,
++                                modifier = Modifier.fillMaxSize(),
++                                contentScale = ContentScale.Crop
++                            )
++                        }
++                        Column(
++                            modifier = Modifier
++                                .weight((1f - art.widthFraction).coerceAtLeast(0.05f))
++                                .padding(start = 14.dp),
++                            verticalArrangement = Arrangement.spacedBy(6.dp)
++                        ) {
++                            Text(text = state.title, style = info.titleStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
++                            PlayerArtistsText(
++                                artists = state.artistList,
++                                onArtistClick = onArtistClick,
++                                style = info.artistStyle,
++                                color = info.artistStyle.color
++                            )
++                            if (state.album.isNotBlank()) {
++                                Text(text = state.album, style = info.artistStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
++                            }
++                        }
++                    }
++                    // Progress bar with the time played on the left and the time left on the right.
++                    Column(modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
++                        MillenniumSlider(
++                            value = seekProgress,
++                            onValueChange = onSeekChange,
++                            onValueChangeFinished = onSeekFinished,
++                            enabled = state.seekDuration.inWholeMilliseconds > 0L,
++                            label = stringResource(Res.string.player_seek_label),
++                            modifier = Modifier.fillMaxWidth()
++                        )
++                        Row(
++                            modifier = Modifier
++                                .fillMaxWidth()
++                                .padding(transport.timePadding),
++                            horizontalArrangement = Arrangement.SpaceBetween,
++                            verticalAlignment = Alignment.CenterVertically
++                        ) {
++                            Text(text = formatPlayerTime(state.position), style = transport.timeStyle)
++                            Text(
++                                text = "-" + formatPlayerTime((state.displayDuration - state.position).coerceAtLeast(0.milliseconds)),
++                                style = transport.timeStyle
++                            )
++                        }
++                    }
++                }
++            }
++            ExpandedPlayerWheel(
++                transport = transport,
++                isPlaying = state.isPlaying,
++                isShuffling = state.isShuffling,
++                loopState = state.loopState,
++                controlsEnabled = controlsEnabled,
++                onShuffle = onShuffle,
++                onLoop = onLoop,
++                onPrevious = onPrevious,
++                onNext = onNext,
++                onPlayPause = onPlayPause,
++                onMenu = onMenu
++            )
++        }
++    }
++}
++
++@Composable
++private fun ExpandedPlayerWheel(
++    transport: ExpandedPlayerTransportProps,
++    isPlaying: Boolean,
++    isShuffling: Boolean,
++    loopState: LoopState,
++    controlsEnabled: Boolean,
++    onShuffle: () -> Unit,
++    onLoop: () -> Unit,
++    onPrevious: () -> Unit,
++    onNext: () -> Unit,
++    onPlayPause: () -> Unit,
++    onMenu: () -> Unit,
++) {
++    Column(
++        modifier = Modifier
++            .fillMaxWidth()
++            .padding(transport.controlsPadding),
++        horizontalAlignment = Alignment.CenterHorizontally
++    ) {
++        Row(
++            modifier = Modifier.fillMaxWidth(),
++            horizontalArrangement = Arrangement.SpaceBetween,
++            verticalAlignment = Alignment.CenterVertically
++        ) {
++            MillenniumIconButton(
++                onClick = onShuffle,
++                enabled = controlsEnabled,
++                style = MillenniumIconButtonStyle.Quiet
++            ) {
++                AppIcon(
++                    Iconsax.IconsaxShuffle,
++                    contentDescription = stringResource(if (isShuffling) Res.string.player_disable_shuffle_content_description else Res.string.player_enable_shuffle_content_description),
++                    tint = if (isShuffling) transport.activeTint else transport.inactiveTint
++                )
++            }
++            MillenniumIconButton(
++                onClick = onLoop,
++                enabled = controlsEnabled,
++                style = MillenniumIconButtonStyle.Quiet
++            ) {
++                AppIcon(
++                    imageVector = when (loopState) {
++                        LoopState.NONE -> Iconsax.IconsaxRepeateMusic
++                        LoopState.ONE -> Iconsax.IconsaxRepeateOne
++                        LoopState.ALL -> Iconsax.IconsaxRepeatMusic
++                    },
++                    contentDescription = stringResource(when (loopState) { LoopState.NONE -> Res.string.player_loop_mode_none; LoopState.ONE -> Res.string.player_loop_mode_one; LoopState.ALL -> Res.string.player_loop_mode_all }),
++                    tint = if (loopState == LoopState.NONE) transport.inactiveTint else transport.activeTint
++                )
++            }
++        }
++        Spacer(modifier = Modifier.height(4.dp))
++        Box(
++            modifier = Modifier
++                .size(transport.wheelSize)
++                .clip(CircleShape)
++                .background(transport.wheelColor)
++                .border(1.dp, transport.wheelRingColor, CircleShape),
++            contentAlignment = Alignment.Center
++        ) {
++            // MENU opens the queue, like the MENU button opens the song list on the real thing.
++            Box(
++                modifier = Modifier
++                    .align(Alignment.TopCenter)
++                    .padding(top = 10.dp)
++                    .clip(RoundedCornerShape(12.dp))
++                    .clickable(onClick = onMenu)
++                    .padding(horizontal = 14.dp, vertical = 10.dp)
++            ) {
++                Text(
++                    text = stringResource(Res.string.queue_title).uppercase(),
++                    style = transport.timeStyle.copy(color = transport.wheelLabelColor, fontWeight = FontWeight.Bold),
++                    maxLines = 1
++                )
++            }
++            Box(
++                modifier = Modifier
++                    .align(Alignment.CenterStart)
++                    .padding(start = 8.dp)
++                    .clip(CircleShape)
++                    .clickable(enabled = controlsEnabled, onClick = onPrevious)
++                    .padding(14.dp)
++            ) {
++                AppIcon(
++                    Iconsax.IconsaxPrevious,
++                    contentDescription = stringResource(Res.string.player_previous_content_description),
++                    tint = transport.wheelLabelColor
++                )
++            }
++            Box(
++                modifier = Modifier
++                    .align(Alignment.CenterEnd)
++                    .padding(end = 8.dp)
++                    .clip(CircleShape)
++                    .clickable(enabled = controlsEnabled, onClick = onNext)
++                    .padding(14.dp)
++            ) {
++                AppIcon(
++                    Iconsax.IconsaxNext,
++                    contentDescription = stringResource(Res.string.player_next_content_description),
++                    tint = transport.wheelLabelColor
++                )
++            }
++            Box(
++                modifier = Modifier
++                    .align(Alignment.BottomCenter)
++                    .padding(bottom = 10.dp)
++                    .clip(RoundedCornerShape(12.dp))
++                    .clickable(onClick = onPlayPause)
++                    .padding(horizontal = 14.dp, vertical = 10.dp)
++            ) {
++                AppIcon(
++                    if (isPlaying) Iconsax.IconsaxPause else Iconsax.IconsaxPlay,
++                    contentDescription = stringResource(if (isPlaying) Res.string.player_pause_content_description else Res.string.player_play_content_description),
++                    tint = transport.wheelLabelColor
++                )
++            }
++            Box(
++                modifier = Modifier
++                    .size(transport.wheelSize * 0.36f)
++                    .clip(CircleShape)
++                    .background(transport.wheelButtonColor)
++                    .border(1.dp, transport.wheelRingColor, CircleShape)
++                    .clickable(onClick = onPlayPause)
++            )
++        }
++    }
++}
++
++@Composable
+ private fun rememberSharedAlbumArtModifier(
+     sharedTransitionScope: SharedTransitionScope?,
+     animatedVisibilityScope: AnimatedVisibilityScope?

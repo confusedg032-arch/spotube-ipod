@@ -1,0 +1,38 @@
+name: Build Spotube iPod APK
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: mine
+      - uses: actions/checkout@v7
+        with:
+          repository: team-spotube/spotube
+          ref: v6.2.0
+          path: spotube
+      - name: Apply the iPod patch
+        working-directory: spotube
+        run: patch -p1 < ../mine/spotube-ipod-wheel.patch
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build the APK
+        working-directory: spotube
+        run: |
+          chmod +x gradlew
+          ./gradlew :composeApp:assembleStableDebug
+      - name: Collect the APK
+        run: |
+          mkdir out
+          find spotube/composeApp/build/outputs/apk -name "*.apk" -type f -exec cp {} out/ \;
+          ls -la out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: spotube-ipod-apk
+          path: out/*.apk
