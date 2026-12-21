@@ -50,6 +50,14 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :composeApp:assembleStableRelease -Pandroid.injected.build.abi=arm64-v8a
+      - name: Debug build tree
+        run: |
+          echo "WS=$GITHUB_WORKSPACE PWD=$(pwd)"
+          ls -la
+          find spotube -maxdepth 5 -type d -name build | head -20
+          find spotube -name "*.apk" -type f | head -20
+          ls -la spotube/composeApp/build 2>&1 | head -30
+          ls -la spotube/composeApp 2>&1 | head -30
       - name: Collect the APK
         run: |
           mkdir out
