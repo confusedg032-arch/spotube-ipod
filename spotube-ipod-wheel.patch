@@ -1,6 +1,6 @@
 --- a/composeApp/src/commonMain/kotlin/org/spotube/spotube/core/ui/theming/engine/AppSlotsPlayers.kt
 +++ b/composeApp/src/commonMain/kotlin/org/spotube/spotube/core/ui/theming/engine/AppSlotsPlayers.kt
-@@ -73,6 +73,24 @@
+@@ -73,6 +73,28 @@
      val playIconSize: Dp,
      val activeTint: Color,
      val inactiveTint: Color,
@@ -22,10 +22,14 @@
 +    /** The body of the device behind everything, painted top to bottom. */
 +    val bodyTopColor: Color,
 +    val bodyBottomColor: Color,
++    /** The lit row in the music list (the playing song), top to bottom, and its text colour. */
++    val selectionTopColor: Color,
++    val selectionBottomColor: Color,
++    val selectionTextColor: Color,
  )
  
  @Immutable
-@@ -231,6 +249,18 @@
+@@ -231,6 +253,21 @@
                  playIconSize = 30.dp,
                  activeTint = b.colors.accent,
                  inactiveTint = b.colors.muted,
@@ -41,10 +45,13 @@
 +                screenColor = b.colors.surface,
 +                bodyTopColor = b.colors.raised,
 +                bodyBottomColor = b.colors.surface,
++                selectionTopColor = b.colors.accent,
++                selectionBottomColor = b.colors.accent,
++                selectionTextColor = b.colors.onAccent,
              )
          },
          apply = { p, r ->
-@@ -242,6 +272,18 @@
+@@ -242,6 +279,21 @@
                  playIconSize = r.dp("playIconSize", p.playIconSize),
                  activeTint = r.color("activeTint", p.activeTint) ?: p.activeTint,
                  inactiveTint = r.color("inactiveTint", p.inactiveTint) ?: p.inactiveTint,
@@ -60,6 +67,9 @@
 +                screenColor = r.color("screenColor", p.screenColor) ?: p.screenColor,
 +                bodyTopColor = r.color("bodyTopColor", p.bodyTopColor) ?: p.bodyTopColor,
 +                bodyBottomColor = r.color("bodyBottomColor", p.bodyBottomColor) ?: p.bodyBottomColor,
++                selectionTopColor = r.color("selectionTopColor", p.selectionTopColor) ?: p.selectionTopColor,
++                selectionBottomColor = r.color("selectionBottomColor", p.selectionBottomColor) ?: p.selectionBottomColor,
++                selectionTextColor = r.color("selectionTextColor", p.selectionTextColor) ?: p.selectionTextColor,
              )
          },
      )
@@ -76,15 +86,20 @@
  data class SchemaVersion(val major: Int, val minor: Int, val patch: Int) {
 --- a/composeApp/src/commonMain/kotlin/org/spotube/spotube/modules/shell/AppExpandedPlayer.kt
 +++ b/composeApp/src/commonMain/kotlin/org/spotube/spotube/modules/shell/AppExpandedPlayer.kt
-@@ -24,6 +24,7 @@
+@@ -24,8 +24,12 @@
  import androidx.compose.animation.ExperimentalSharedTransitionApi
  import androidx.compose.animation.SharedTransitionScope
  import androidx.compose.foundation.background
 +import androidx.compose.foundation.border
  import androidx.compose.foundation.clickable
  import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.itemsIndexed
++import androidx.compose.foundation.lazy.rememberLazyListState
  import androidx.compose.foundation.layout.Box
-@@ -52,6 +53,10 @@
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.PaddingValues
+@@ -52,6 +56,10 @@
  import org.spotube.spotube.core.ui.theming.AppTheme
  import org.spotube.spotube.core.ui.theming.engine.AppComponents
  import org.spotube.spotube.core.ui.theming.engine.AppState
@@ -95,7 +110,7 @@
  import org.spotube.spotube.core.ui.theming.engine.PlayersSlots
  import org.spotube.millennium.composables.MillenniumSnackbarHost
  import org.spotube.millennium.composables.MillenniumSnackbarHostState
-@@ -79,6 +84,7 @@
+@@ -79,6 +87,7 @@
  import androidx.compose.ui.Alignment
  import androidx.compose.ui.Modifier
  import androidx.compose.ui.draw.clip
@@ -103,7 +118,15 @@
  import androidx.compose.ui.graphics.vector.ImageVector
  import androidx.compose.ui.layout.ContentScale
  import androidx.compose.ui.text.font.FontWeight
-@@ -457,7 +463,59 @@
+@@ -129,6 +138,7 @@
+ import org.spotube.spotube.resources.iconsax.SwapHorizontal2
+ import kotlinx.coroutines.flow.map
+ import kotlinx.coroutines.launch
++import spotube.composeapp.generated.resources.devices_remote_remove_from_queue
+ import org.koin.compose.koinInject
+ import org.koin.compose.viewmodel.koinViewModel
+ import org.koin.core.parameter.parametersOf
+@@ -457,7 +467,63 @@
          val art = AppComponents.slot(PlayersSlots.ExpandedPlayerArtwork)[AppState.Default]
          val info = AppComponents.slot(PlayersSlots.ExpandedPlayerInfo)[AppState.Default]
          val transport = AppComponents.slot(PlayersSlots.ExpandedPlayerTransport)[AppState.Default]
@@ -131,7 +154,10 @@
 +            onPrevious = ::onSkipPrevious,
 +            onNext = ::onSkipNext,
 +            onPlayPause = ::onPlayPause,
-+            onMenu = onQueue,
++            onPlayIndex = { index -> scope.launch { audioPlayerQueue.jumpTo(index) } },
++            onRemoveIndex = { index ->
++                playerUiState.queue.getOrNull(index)?.let { entry -> scope.launch { audioPlayerQueue.removeFromQueue(entry) } }
++            },
 +            onArtistClick = { artistId ->
 +                navigationCommands.navigateTo(Routes.Artist(artistId))
 +                onCollapse()
@@ -151,7 +177,8 @@
 +                AudioOutputButton(side = AnchorSide.Bottom, alignment = AnchorAlignment.End)
 +                PlayerHeartButton(
 +                    audioPlayerQueue = audioPlayerQueue,
-+                    savedTracksViewModel = savedTracksViewModel
++                    savedTracksViewModel = savedTracksViewModel,
++                    style = MillenniumIconButtonStyle.Quiet
 +                )
 +                MillenniumIconButton(
 +                    onClick = playerOptionsViewModel::showMoreOptionsSheet,
@@ -164,7 +191,7 @@
              modifier = Modifier
                  .fillMaxSize()
                  .windowInsetsPadding(WindowInsets.safeDrawing)
-@@ -670,6 +728,295 @@
+@@ -670,6 +736,359 @@
  
  @OptIn(ExperimentalSharedTransitionApi::class)
  @Composable
@@ -185,11 +212,14 @@
 +    onPrevious: () -> Unit,
 +    onNext: () -> Unit,
 +    onPlayPause: () -> Unit,
-+    onMenu: () -> Unit,
++    onPlayIndex: (Int) -> Unit,
++    onRemoveIndex: (Int) -> Unit,
 +    onArtistClick: (String) -> Unit,
 +    headerStart: @Composable () -> Unit,
 +    headerEnd: @Composable () -> Unit,
 +) {
++    // MENU on the wheel flips the LCD between Now Playing and the music list, like the MENU button on the real thing.
++    var showList by remember { mutableStateOf(false) }
 +    // The whole screen is the device: body colour behind, an LCD in a dark bezel on top, the click wheel below.
 +    Box(
 +        modifier = Modifier
@@ -227,7 +257,7 @@
 +                    ) {
 +                        headerStart()
 +                        Text(
-+                            text = stringResource(Res.string.player_now_playing),
++                            text = stringResource(if (showList) Res.string.queue_title else Res.string.player_now_playing),
 +                            style = root.headerStyle,
 +                            modifier = Modifier.weight(1f),
 +                            textAlign = TextAlign.Center,
@@ -235,6 +265,61 @@
 +                        )
 +                        headerEnd()
 +                    }
++                    if (showList) {
++                        // The music list: the whole queue, the playing song lit. Tap a song to play it, the cross removes it.
++                        val currentIndex = state.queue.indexOfFirst { it == state.currentQueueEntry }
++                        val listState = rememberLazyListState()
++                        LaunchedEffect(currentIndex) {
++                            if (currentIndex >= 0) listState.scrollToItem(currentIndex)
++                        }
++                        LazyColumn(
++                            state = listState,
++                            modifier = Modifier
++                                .fillMaxWidth()
++                                .height(330.dp)
++                        ) {
++                            itemsIndexed(state.queue) { index, entry ->
++                                val isCurrent = index == currentIndex
++                                Row(
++                                    modifier = Modifier
++                                        .fillMaxWidth()
++                                        .then(
++                                            if (isCurrent) Modifier.background(Brush.verticalGradient(listOf(transport.selectionTopColor, transport.selectionBottomColor)))
++                                            else Modifier
++                                        )
++                                        .clickable(enabled = controlsEnabled) {
++                                            onPlayIndex(index)
++                                            showList = false
++                                        }
++                                        .padding(start = 14.dp, end = 4.dp),
++                                    verticalAlignment = Alignment.CenterVertically
++                                ) {
++                                    Text(
++                                        text = entry.listTitle(),
++                                        style = if (isCurrent) info.titleStyle.copy(color = transport.selectionTextColor) else info.titleStyle.copy(fontWeight = FontWeight.Normal),
++                                        modifier = Modifier
++                                            .weight(1f)
++                                            .padding(vertical = 12.dp),
++                                        maxLines = 1,
++                                        overflow = TextOverflow.Ellipsis
++                                    )
++                                    Box(
++                                        modifier = Modifier
++                                            .clip(CircleShape)
++                                            .clickable(enabled = controlsEnabled) { onRemoveIndex(index) }
++                                            .padding(10.dp)
++                                    ) {
++                                        AppIcon(
++                                            Iconsax.IconsaxCloseSquare,
++                                            contentDescription = stringResource(Res.string.devices_remote_remove_from_queue),
++                                            tint = if (isCurrent) transport.selectionTextColor else transport.inactiveTint,
++                                            modifier = Modifier.size(18.dp)
++                                        )
++                                    }
++                                }
++                            }
++                        }
++                    } else {
 +                    val position = state.queue.indexOfFirst { it == state.currentQueueEntry } + 1
 +                    if (position > 0) {
 +                        Text(
@@ -307,6 +392,7 @@
 +                            )
 +                        }
 +                    }
++                    }
 +                }
 +            }
 +            ExpandedPlayerWheel(
@@ -320,10 +406,15 @@
 +                onPrevious = onPrevious,
 +                onNext = onNext,
 +                onPlayPause = onPlayPause,
-+                onMenu = onMenu
++                onMenu = { showList = !showList }
 +            )
 +        }
 +    }
++}
++
++private fun QueueEntry.listTitle(): String = when (this) {
++    is QueueEntry.StreamingTrack -> track.title
++    is QueueEntry.LocalTrack -> name
 +}
 +
 +@Composable
@@ -460,3 +551,24 @@
  private fun rememberSharedAlbumArtModifier(
      sharedTransitionScope: SharedTransitionScope?,
      animatedVisibilityScope: AnimatedVisibilityScope?
+--- a/composeApp/src/commonMain/kotlin/org/spotube/spotube/modules/shell/PlayerHeartButton.kt
++++ b/composeApp/src/commonMain/kotlin/org/spotube/spotube/modules/shell/PlayerHeartButton.kt
+@@ -46,7 +46,8 @@
+ fun PlayerHeartButton(
+     audioPlayerQueue: AudioPlayerQueue,
+     savedTracksViewModel: SavedTracksViewModel,
+-    nowPlaying: NowPlayingDisplay = koinInject()) {
++    nowPlaying: NowPlayingDisplay = koinInject(),
++    style: MillenniumIconButtonStyle = MillenniumIconButtonStyle.Secondary) {
+     // The track the player shows, which a crossfade's first half keeps on the outgoing one.
+     val currentQueueEntry by nowPlaying.entry.collectAsStateWithLifecycle()
+     val currentTrackId = (currentQueueEntry as? QueueEntry.StreamingTrack)?.track?.id
+@@ -66,7 +67,7 @@
+         onClick = { currentTrackId?.let { savedTracksViewModel.toggleSavedTrack(it, isLiked) } },
+         enabled = isSavedTrackState is SavedState.Success,
+         loading = currentTrackId != null && currentTrackId in pendingSavedTrackIds,
+-        style = MillenniumIconButtonStyle.Secondary) {
++        style = style) {
+         AppIcon(
+             imageVector = if (isLiked) Iconsax.IconsaxHeart2 else Iconsax.IconsaxHeart,
+             contentDescription = stringResource(if (isLiked) Res.string.player_unlike_content_description else Res.string.player_like_content_description),

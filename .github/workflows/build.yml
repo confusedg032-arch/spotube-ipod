@@ -22,17 +22,40 @@ jobs:
           java-version: 21
       - uses: dtolnay/rust-toolchain@1.99.1
       - uses: gradle/actions/setup-gradle@v6
+      # One signing key, kept between runs, so each new APK installs over the last one.
+      - name: Restore signing key
+        id: keycache
+        uses: actions/cache@v4
+        with:
+          path: spotube/composeApp/ipod.jks
+          key: ipod-signing-key-v1
+      - name: Create signing key (first run only)
+        if: steps.keycache.outputs.cache-hit != 'true'
+        run: >
+          keytool -genkeypair -keystore spotube/composeApp/ipod.jks -alias ipod -keyalg RSA -keysize 2048
+          -validity 10000 -storepass ipodipod -keypass ipodipod -dname "CN=Spotube iPod"
+      - name: Configure signing
+        working-directory: spotube/composeApp
+        run: |
+          cat >> local.properties <<EOF
+          release.signing.storeFile=${{ github.workspace }}/spotube/composeApp/ipod.jks
+          release.signing.storePassword=ipodipod
+          release.signing.keyAlias=ipod
+          release.signing.keyPassword=ipodipod
+          EOF
+      # Release build: optimised and stripped, unlike the debug build, which is several times bigger.
+      # The abi flag keeps only 64-bit phone code (all modern phones); delete it for a build that runs on any phone.
       - name: Build the APK
         working-directory: spotube
         run: |
           chmod +x gradlew
-          ./gradlew :composeApp:assembleStableDebug
+          ./gradlew :composeApp:assembleStableRelease -Pandroid.injected.build.abi=arm64-v8a
       - name: Collect the APK
         run: |
           mkdir out
-          find spotube/composeApp/build/outputs/apk -name "*.apk" -type f -exec cp {} out/ \;
+          find spotube/composeApp/build/outputs/apk -path "*elease*" -name "*.apk" -type f -exec cp {} out/Spotube-iPod.apk \;
           ls -la out
       - uses: actions/upload-artifact@v7
         with:
           name: spotube-ipod-apk
-          path: out/*.apk
+          path: out/Spotube-iPod.apk
