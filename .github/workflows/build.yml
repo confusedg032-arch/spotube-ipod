@@ -53,7 +53,11 @@ jobs:
       - name: Collect the APK
         run: |
           mkdir out
-          find spotube/composeApp/build/outputs/apk -path "*elease*" -name "*.apk" -type f -exec cp {} out/Spotube-iPod.apk \;
+          find "$GITHUB_WORKSPACE" -name "*.apk" -type f -not -path "*/intermediates/*" -print
+          apk=$(find "$GITHUB_WORKSPACE" -name "*.apk" -type f -not -path "*/intermediates/*" -not -name "*Test*" | grep -iE "release" | head -n 1)
+          if [ -z "$apk" ]; then apk=$(find "$GITHUB_WORKSPACE" -name "*.apk" -type f -not -path "*/intermediates/*" | head -n 1); fi
+          test -n "$apk"
+          cp "$apk" out/Spotube-iPod.apk
           ls -la out
       - uses: actions/upload-artifact@v7
         with:
